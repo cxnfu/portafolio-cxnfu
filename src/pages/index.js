@@ -19,13 +19,17 @@ const skills = [
 ]
 
 // ===== Demo: solo se muestra el botón si la URL realmente existe =====
-// Caché a nivel de módulo: cada URL solo se verifica una vez por sesión.
-const demoCache = new Map() // repoId -> url (o "" si no hay demo viva)
+// Caché a nivel de módulo: solo se guarda el éxito de cada repo (para no
+// volver a verificarla). Los fallos NO se cachean, así que si una demo se
+// publica entre refrescos, aparece en el siguiente refresh.
+const demoCache = new Map() // repoId -> url (solo éxitos)
 
 // URL de demo fija por nombre de repo (tiene prioridad sobre todo lo demás).
 // Úsalo cuando un repo tenga su demo en un dominio propio y quieras forzarlo:
 //   "MiRepo": "https://mirepo.com",
-const DEMO_OVERRIDES = {}
+const DEMO_OVERRIDES = {
+  "confused.lat": "https://cxnfu.github.io/confused.lat/",
+}
 
 // Candidatas por repo, en orden de preferencia:
 // 1) el override del mapa, 2) su sitio en GitHub Pages, 3) el campo
@@ -61,11 +65,12 @@ async function resolveDemo(repo, username) {
   if (demoCache.has(repo.id)) return demoCache.get(repo.id)
   for (const url of demoCandidates(repo, username)) {
     if (await urlViva(url)) {
-      demoCache.set(repo.id, url)
+      demoCache.set(repo.id, url) // solo cacheamos el éxito
       return url
     }
   }
-  demoCache.set(repo.id, "")
+  // FALLO: no se cachea. En el próximo refresh se vuelve a verificar,
+  // así que si la demo se publica entre refrescos, aparece sola.
   return ""
 }
 
