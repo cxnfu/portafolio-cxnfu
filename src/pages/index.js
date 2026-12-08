@@ -1,4 +1,4 @@
-import { useEffect, useState, useCallback } from "react"
+import { useEffect, useState, useCallback, useRef } from "react"
 import Head from "next/head"
 import Script from "next/script"
 import ThemeToggle from "../components/ThemeToggle"
@@ -29,6 +29,7 @@ const demoCache = new Map() // repoId -> url (solo éxitos)
 //   "MiRepo": "https://mirepo.com",
 const DEMO_OVERRIDES = {
   "confused.lat": "https://cxnfu.github.io/confused.lat/",
+  cxnfu: "https://cxnfu.github.io/cxnfu/",
 }
 
 // Candidatas por repo, en orden de preferencia:
@@ -80,16 +81,39 @@ function useGithubRepos(username) {
   const [lastUpdated, setLastUpdated] = useState(null)
   const [loading, setLoading] = useState(true)
 
+  // Peticiones condicionales: si GitHub devuelve 304 (cambios desde la
+  // Etag), NO consume el rate limit. Así el auto-refresh de 30s no lo agota
+  // en ~1 hora.
+  const etagRef = useRef(null)
+
   const load = useCallback(async () => {
+    const url = `https://api.github.com/users/${username}/repos?sort=updated&per_page=12&type=owner`
     try {
-      const res = await fetch(
-        `https://api.github.com/users/${username}/repos?sort=updated&per_page=12&type=owner`,
-        { headers: { Accept: "application/vnd.github+json" } }
-      )
+      const headers = { Accept: "application/vnd.github+json" }
+      if (etagRef.current) headers["If-None-Match"] = etagRef.current
+      const res = await fetch(url, { headers })
+
+      if (res.status === 304) {
+        // Nada cambió: reutilizamos los repos ya cargados.
+        setLastUpdated(new Date())
+        setError(null)
+        return
+      }
       if (res.status === 404) throw new Error(`Usuario "${username}" no encontrado en GitHub`)
-      if (res.status === 403 || res.status === 429)
-        throw new Error("Límite de peticiones de GitHub alcanzado (rate limit)")
+      if (res.status === 403 || res.status === 429) {
+        // Rate limit: informamos con el reset del límite, pero NO cargamos
+        // el error cada 30s. El intervalo vuelve a intentar (la respuesta
+        // de 403 no tiene Etag, así que la próxima será una petición
+        // completa cuando el límite se haya restablecido).
+        const reset = res.headers.get("x-ratelimit-reset")
+        const msg = reset
+          ? `Límite de GitHub alcanzado, se reanudará automáticamente`
+          : "Límite de peticiones de GitHub alcanzado (rate limit)"
+        setError((prev) => prev?.startsWith?.("Límite") ? prev : msg)
+        return
+      }
       if (!res.ok) throw new Error(`GitHub respondió ${res.status}`)
+      etagRef.current = res.headers.get("ETag") || null
       const data = await res.json()
       // El más recientemente actualizado primero
       setRepos(
@@ -196,8 +220,7 @@ function ProyectosSection() {
 
         {repos !== null && repos.length === 0 && (
           <p className="text-center text-gray-500 dark:text-slate-400 py-8">
-            No se encontraron repositorios para @{" "}
-            {GITHUB_USERNAME}
+            No se encontraron repositorios para @{GITHUB_USERNAME}
           </p>
         )}
 
