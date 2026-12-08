@@ -1,0 +1,18 @@
+# dependencias
+node_modules/
+
+# build
+.next/
+out/
+
+# logs
+*.log
+npm-debug.log*
+
+# entorno
+.env
+.env*.local
+
+# sistema
+.DS_Store
+Thumbs.db
